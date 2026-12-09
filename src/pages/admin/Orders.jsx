@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ShoppingBag,
   Search,
@@ -8,157 +8,175 @@ import {
   Eye,
   X,
 } from "lucide-react";
+import api from "../../services/api";
 
 function Orders() {
   const [activeFilter, setActiveFilter] = useState("All");
   const [search, setSearch] = useState("");
 
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [showPrepTime, setShowPrepTime] = useState(false);
   const [prepTime, setPrepTime] = useState("15");
-  const [showRejectForm, setShowRejectForm] = useState(false);
-  const [rejectReason, setRejectReason] = useState("");
+  const [actionLoading, setActionLoading] = useState(false);
+  const [actionError, setActionError] = useState("");
 
-  const [orders, setOrders] = useState([
-    {
-      id: "NUC-001",
-      student: "Ali Khan",
-      reg: "252-NUN-001",
-      items: "Chicken Burger × 2",
-      total: 850,
-      status: "Pending",
-      time: "10:30 AM",
-    },
-    {
-      id: "NUC-002",
-      student: "Ahmed Ali",
-      reg: "252-NUN-002",
-      items: "Pizza × 1, Fries × 1",
-      total: 1200,
-      status: "Preparing",
-      time: "10:45 AM",
-    },
-    {
-      id: "NUC-003",
-      student: "Sara Khan",
-      reg: "252-NUN-003",
-      items: "Cold Coffee × 2",
-      total: 350,
-      status: "Ready",
-      time: "11:00 AM",
-    },
-    {
-      id: "NUC-004",
-      student: "Usman Khan",
-      reg: "252-NUN-004",
-      items: "Zinger Burger × 1",
-      total: 550,
-      status: "Completed",
-      time: "11:15 AM",
-    },
-    {
-      id: "NUC-005",
-      student: "Hassan Ali",
-      reg: "252-NUN-005",
-      items: "Samosa × 3",
-      total: 300,
-      status: "Pending",
-      time: "11:20 AM",
-    },
-  ]);
+  // Fetch all orders from backend
+  const fetchOrders = useCallback(async () => {
+    setLoading(true);
+    setError("");
 
-  // Load student order
-  useEffect(() => {
-    const savedOrder = JSON.parse(
-      localStorage.getItem("canteenOrder") || "null",
-    );
+    try {
+      const response = await api.get("/orders", {
+        authRole: "staff",
+      });
 
-    if (!savedOrder) return;
-
-    const studentOrder = {
-      ...savedOrder,
-      student: savedOrder.customer?.fullName || "Student",
-      reg: savedOrder.customer?.registrationNumber || "N/A",
-      items:
-        savedOrder.items
-          ?.map(
-            (item) => `${item.name || item.title || "Item"} × ${item.quantity}`,
-          )
-          .join(", ") || "Order Items",
-      time: savedOrder.date || "Just Now",
-    };
-
-    setOrders((prevOrders) => [
-      studentOrder,
-      ...prevOrders.filter((order) => order.id !== studentOrder.id),
-    ]);
+      setOrders(response.data.orders || []);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Unable to load orders. Please try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
+
+  // Format order ID
+  const formatOrderId = (id) =>
+    id ? `NUC-${id.slice(-6).toUpperCase()}` : "N/A";
+
+  // Format order date and time
+  const formatOrderTime = (date) => {
+    if (!date) return "N/A";
+
+    return new Date(date).toLocaleString("en-PK", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  };
+
+  // Get student information
+  const getStudentName = (order) =>
+    order.student?.fullName || "Unknown Student";
+
+  const getRegistrationNumber = (order) =>
+    order.student?.registration_no || "N/A";
+
+  // Format order items
+  const getOrderItems = (order) =>
+    (order.items || [])
+      .map((item) => `${item.productName || "Item"} × ${item.quantity}`)
+      .join(", ") || "No items";
+
+  // Calculate total quantity
+  const getItemCount = (order) =>
+    (order.items || []).reduce(
+      (total, item) => total + Number(item.quantity || 0),
+      0,
+    );
+
   // Update order status
-  const updateOrderStatus = (orderId, newStatus, extraData = {}) => {
-    const updatedData = {
-      status: newStatus,
-      ...extraData,
-    };
+  const updateOrderStatus = async (orderId, status, extraData = {}) => {
+    setActionLoading(true);
+    setActionError("");
 
-    setOrders((prevOrders) =>
-      prevOrders.map((order) =>
-        order.id === orderId ? { ...order, ...updatedData } : order,
-      ),
-    );
-
-    setSelectedOrder((prev) => (prev ? { ...prev, ...updatedData } : null));
-
-    const savedOrder = JSON.parse(
-      localStorage.getItem("canteenOrder") || "null",
-    );
-
-    if (savedOrder?.id === orderId) {
-      localStorage.setItem(
-        "canteenOrder",
-        JSON.stringify({
-          ...savedOrder,
-          ...updatedData,
-        }),
+    try {
+      await api.patch(
+        `/orders/${orderId}/status`,
+        {
+          status,
+          ...extraData,
+        },
+        {
+          authRole: "staff",
+        },
       );
+
+      setSelectedOrder(null);
+      await fetchOrders();
+    } catch (err) {
+      setActionError(
+        err.response?.data?.message || "Unable to update order status.",
+      );
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Cancel order
+  const cancelOrder = async (orderId) => {
+    setActionLoading(true);
+    setActionError("");
+
+    try {
+      await api.patch(
+        `/orders/${orderId}/cancel`,
+        {},
+        {
+          authRole: "staff",
+        },
+      );
+
+      setSelectedOrder(null);
+      await fetchOrders();
+    } catch (err) {
+      setActionError(
+        err.response?.data?.message || "Unable to cancel this order.",
+      );
+    } finally {
+      setActionLoading(false);
     }
   };
 
   const filters = [
     "All",
     "Pending",
+    "Accepted",
     "Preparing",
-    "Ready",
     "Completed",
-    "Rejected",
+    "Cancelled",
   ];
 
   // Search and filter orders
   const filteredOrders = orders.filter((order) => {
+    const status = order.status || "";
+
     const matchesFilter =
-      activeFilter === "All" || order.status === activeFilter;
+      activeFilter === "All" || status === activeFilter.toLowerCase();
+
+    const searchText = search.toLowerCase();
 
     const matchesSearch =
-      order.id.toLowerCase().includes(search.toLowerCase()) ||
-      order.student.toLowerCase().includes(search.toLowerCase()) ||
-      order.reg.toLowerCase().includes(search.toLowerCase());
+      formatOrderId(order._id).toLowerCase().includes(searchText) ||
+      getStudentName(order).toLowerCase().includes(searchText) ||
+      getRegistrationNumber(order).toLowerCase().includes(searchText);
 
     return matchesFilter && matchesSearch;
   });
 
+  // Status colors
   const statusStyle = {
-    Pending: "bg-yellow-100 text-yellow-700",
-    Preparing: "bg-blue-100 text-blue-700",
-    Ready: "bg-green-100 text-green-700",
-    Completed: "bg-gray-100 text-gray-700",
-    Rejected: "bg-red-100 text-red-700",
+    pending: "bg-yellow-100 text-yellow-700",
+    accepted: "bg-purple-100 text-purple-700",
+    preparing: "bg-blue-100 text-blue-700",
+    completed: "bg-green-100 text-green-700",
+    cancelled: "bg-red-100 text-red-700",
   };
+
+  const formatStatus = (status) =>
+    status ? status.charAt(0).toUpperCase() + status.slice(1) : "Unknown";
 
   const closeOrderDetails = () => {
     setSelectedOrder(null);
-    setShowPrepTime(false);
-    setShowRejectForm(false);
-    setRejectReason("");
+    setActionError("");
+    setPrepTime("15");
   };
 
   return (
@@ -196,17 +214,17 @@ function Orders() {
             },
             {
               label: "Pending",
-              value: orders.filter((o) => o.status === "Pending").length,
+              value: orders.filter((o) => o.status === "pending").length,
               icon: Clock,
             },
             {
               label: "Preparing",
-              value: orders.filter((o) => o.status === "Preparing").length,
+              value: orders.filter((o) => o.status === "preparing").length,
               icon: ChefHat,
             },
             {
               label: "Completed",
-              value: orders.filter((o) => o.status === "Completed").length,
+              value: orders.filter((o) => o.status === "completed").length,
               icon: CheckCircle,
             },
           ].map((item) => {
@@ -226,7 +244,7 @@ function Orders() {
                 </div>
 
                 <p className="mt-3 text-2xl font-black text-black">
-                  {item.value}
+                  {loading ? "..." : item.value}
                 </p>
               </div>
             );
@@ -294,60 +312,28 @@ function Orders() {
               </thead>
 
               <tbody className="divide-y divide-gray-100">
-                {filteredOrders.map((order) => (
-                  <tr key={order.id} className="text-sm">
-                    <td className="px-5 py-4 font-bold text-black">
-                      {order.id}
+                {loading ? (
+                  <tr>
+                    <td
+                      colSpan="7"
+                      className="px-5 py-12 text-center text-sm text-gray-500"
+                    >
+                      Loading orders...
                     </td>
-
-                    <td className="px-5 py-4">
-                      <p className="font-semibold text-black">
-                        {order.student}
-                      </p>
-
-                      <p className="mt-1 text-xs text-gray-400">{order.reg}</p>
-                    </td>
-
-                    <td className="max-w-[180px] px-5 py-4 text-gray-600">
-                      {order.items}
-                    </td>
-
-                    <td className="px-5 py-4 font-semibold text-black">
-                      Rs. {order.total}
-                    </td>
-
-                    <td className="px-5 py-4 text-gray-500">{order.time}</td>
-
-                    <td className="px-5 py-4">
-                      <span
-                        className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${
-                          statusStyle[order.status] ||
-                          "bg-gray-100 text-gray-700"
-                        }`}
-                      >
-                        {order.status}
-                      </span>
-                    </td>
-
-                    <td className="px-5 py-4">
+                  </tr>
+                ) : error ? (
+                  <tr>
+                    <td colSpan="7" className="px-5 py-12 text-center">
+                      <p className="text-sm text-red-600">{error}</p>
                       <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedOrder(order);
-                          setShowPrepTime(false);
-                          setShowRejectForm(false);
-                          setRejectReason("");
-                        }}
-                        className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-bold text-black transition hover:bg-gray-100"
+                        onClick={fetchOrders}
+                        className="mt-3 rounded-full bg-black px-5 py-2 text-xs font-bold text-white"
                       >
-                        <Eye size={15} />
-                        View
+                        Try Again
                       </button>
                     </td>
                   </tr>
-                ))}
-
-                {filteredOrders.length === 0 && (
+                ) : filteredOrders.length === 0 ? (
                   <tr>
                     <td
                       colSpan="7"
@@ -356,6 +342,63 @@ function Orders() {
                       No orders found.
                     </td>
                   </tr>
+                ) : (
+                  filteredOrders.map((order) => (
+                    <tr key={order._id} className="text-sm">
+                      <td className="px-5 py-4 font-bold text-black">
+                        {formatOrderId(order._id)}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <p className="font-semibold text-black">
+                          {getStudentName(order)}
+                        </p>
+
+                        <p className="mt-1 text-xs text-gray-400">
+                          {getRegistrationNumber(order)}
+                        </p>
+                      </td>
+
+                      <td className="max-w-[180px] px-5 py-4 text-gray-600">
+                        {getOrderItems(order)}
+                      </td>
+
+                      <td className="px-5 py-4 font-semibold text-black">
+                        Rs.{" "}
+                        {Number(order.totalAmount || 0).toLocaleString("en-PK")}
+                      </td>
+
+                      <td className="px-5 py-4 text-gray-500">
+                        {formatOrderTime(order.createdAt)}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <span
+                          className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${
+                            statusStyle[order.status] ||
+                            "bg-gray-100 text-gray-700"
+                          }`}
+                        >
+                          {formatStatus(order.status)}
+                        </span>
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedOrder(order);
+                            setActionError("");
+                            setPrepTime("15");
+                          }}
+                          className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-bold text-black transition hover:bg-gray-100"
+                        >
+                          <Eye size={15} />
+                          View
+                        </button>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>
@@ -375,7 +418,7 @@ function Orders() {
                 </h2>
 
                 <p className="mt-1 text-xs text-gray-500">
-                  Order ID: {selectedOrder.id}
+                  Order ID: {formatOrderId(selectedOrder._id)}
                 </p>
               </div>
 
@@ -398,44 +441,49 @@ function Orders() {
 
                   <div className="rounded-xl bg-gray-50 p-3">
                     <p className="text-xs text-gray-500">Student Name</p>
-
                     <p className="mt-1 break-words text-sm font-semibold text-gray-900">
-                      {selectedOrder.student}
+                      {getStudentName(selectedOrder)}
                     </p>
                   </div>
 
                   <div className="rounded-xl bg-gray-50 p-3">
                     <p className="text-xs text-gray-500">Registration Number</p>
-
                     <p className="mt-1 break-words text-sm font-semibold text-gray-900">
-                      {selectedOrder.reg}
+                      {getRegistrationNumber(selectedOrder)}
                     </p>
                   </div>
 
                   <div className="rounded-xl bg-gray-50 p-3">
                     <p className="text-xs text-gray-500">Ordered Items</p>
-
                     <p className="mt-1 break-words text-sm font-semibold text-gray-900">
-                      {selectedOrder.items}
+                      {getOrderItems(selectedOrder)}
                     </p>
                   </div>
 
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-gray-200 p-3">
                     <div>
                       <p className="text-xs text-gray-500">Total Bill</p>
-
                       <p className="mt-1 text-lg font-extrabold text-gray-900">
-                        Rs. {selectedOrder.total}
+                        Rs.{" "}
+                        {Number(selectedOrder.totalAmount || 0).toLocaleString(
+                          "en-PK",
+                        )}
                       </p>
                     </div>
 
                     <div className="min-w-0 text-right">
                       <p className="text-xs text-gray-500">Order Time</p>
-
                       <p className="mt-1 break-words text-sm font-semibold text-gray-900">
-                        {selectedOrder.time}
+                        {formatOrderTime(selectedOrder.createdAt)}
                       </p>
                     </div>
+                  </div>
+
+                  <div className="rounded-xl bg-gray-50 p-3">
+                    <p className="text-xs text-gray-500">Payment Method</p>
+                    <p className="mt-1 text-sm font-semibold capitalize text-gray-900">
+                      {selectedOrder.paymentMethod || "N/A"}
+                    </p>
                   </div>
                 </div>
 
@@ -447,174 +495,135 @@ function Orders() {
 
                   <div className="rounded-xl bg-gray-50 p-3">
                     <p className="text-xs text-gray-500">Current Status</p>
-
                     <p className="mt-1 text-sm font-bold text-gray-900">
-                      {selectedOrder.status}
+                      {formatStatus(selectedOrder.status)}
                     </p>
                   </div>
 
-                  {/* Pending Actions */}
-                  {selectedOrder.status === "Pending" && (
-                    <>
-                      {!showPrepTime ? (
-                        <div className="space-y-3">
-                          <p className="text-xs leading-5 text-gray-500">
-                            Review this order and choose whether to accept or
-                            reject it.
-                          </p>
-
-                          <button
-                            onClick={() => setShowPrepTime(true)}
-                            className="w-full rounded-lg bg-black px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-gray-800"
-                          >
-                            Accept Order
-                          </button>
-
-                          <button
-                            onClick={() => {
-                              setShowRejectForm(true);
-                              setShowPrepTime(false);
-                            }}
-                            className="w-full rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-100"
-                          >
-                            Reject Order
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="rounded-xl border border-gray-200 p-3">
-                          <p className="text-sm font-bold text-gray-900">
-                            Preparation Time
-                          </p>
-
-                          <p className="mt-1 text-xs text-gray-500">
-                            Set the estimated time for this order.
-                          </p>
-
-                          <select
-                            value={prepTime}
-                            onChange={(e) => setPrepTime(e.target.value)}
-                            className="mt-3 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-black"
-                          >
-                            <option value="5">5 Minutes</option>
-                            <option value="10">10 Minutes</option>
-                            <option value="15">15 Minutes</option>
-                            <option value="20">20 Minutes</option>
-                            <option value="25">25 Minutes</option>
-                            <option value="30">30 Minutes</option>
-                          </select>
-
-                          <button
-                            onClick={() => {
-                              updateOrderStatus(selectedOrder.id, "Preparing", {
-                                estimatedTime: `${prepTime} minutes`,
-                              });
-
-                              setShowPrepTime(false);
-                            }}
-                            className="mt-3 w-full rounded-lg bg-black px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-gray-800"
-                          >
-                            Confirm & Accept
-                          </button>
-
-                          <button
-                            onClick={() => setShowPrepTime(false)}
-                            className="mt-2 w-full py-1.5 text-xs font-semibold text-gray-500 hover:text-black"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Reject Form */}
-                      {showRejectForm && (
-                        <div className="rounded-xl border border-red-100 bg-red-50 p-3">
-                          <p className="text-sm font-bold text-gray-900">
-                            Rejection Reason
-                          </p>
-
-                          <p className="mt-1 text-xs text-gray-500">
-                            Tell the student why this order cannot be accepted.
-                          </p>
-
-                          <textarea
-                            value={rejectReason}
-                            onChange={(e) => setRejectReason(e.target.value)}
-                            placeholder="Enter rejection reason..."
-                            rows={3}
-                            className="mt-3 w-full resize-none rounded-lg border border-gray-200 bg-white p-3 text-sm outline-none focus:border-red-400"
-                          />
-
-                          <button
-                            disabled={!rejectReason.trim()}
-                            onClick={() => {
-                              updateOrderStatus(selectedOrder.id, "Rejected", {
-                                rejectionReason: rejectReason.trim(),
-                              });
-
-                              setShowRejectForm(false);
-                              setRejectReason("");
-                            }}
-                            className="mt-3 w-full rounded-lg bg-red-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            Confirm Rejection
-                          </button>
-
-                          <button
-                            onClick={() => {
-                              setShowRejectForm(false);
-                              setRejectReason("");
-                            }}
-                            className="mt-2 w-full py-1.5 text-xs font-semibold text-gray-500 hover:text-black"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      )}
-                    </>
+                  {actionError && (
+                    <p className="rounded-lg bg-red-50 p-3 text-xs text-red-600">
+                      {actionError}
+                    </p>
                   )}
 
-                  {/* Preparing */}
-                  {selectedOrder.status === "Preparing" && (
-                    <div className="rounded-xl border border-blue-100 bg-blue-50 p-3">
-                      <p className="text-sm font-bold text-blue-800">
+                  {/* Pending Actions */}
+                  {selectedOrder.status === "pending" && (
+                    <div className="space-y-3">
+                      <p className="text-xs leading-5 text-gray-500">
+                        Review this order and choose whether to accept or cancel
+                        it.
+                      </p>
+
+                      <p className="text-sm font-bold text-gray-900">
+                        Preparation Time
+                      </p>
+
+                      <select
+                        value={prepTime}
+                        onChange={(e) => setPrepTime(e.target.value)}
+                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-black"
+                      >
+                        <option value="5">5 Minutes</option>
+                        <option value="10">10 Minutes</option>
+                        <option value="15">15 Minutes</option>
+                        <option value="20">20 Minutes</option>
+                        <option value="25">25 Minutes</option>
+                        <option value="30">30 Minutes</option>
+                      </select>
+
+                      <button
+                        disabled={actionLoading}
+                        onClick={() =>
+                          updateOrderStatus(selectedOrder._id, "accepted", {
+                            estimatedPreparationTime: Number(prepTime),
+                          })
+                        }
+                        className="w-full rounded-lg bg-black px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-gray-800 disabled:opacity-50"
+                      >
+                        {actionLoading ? "Please wait..." : "Confirm & Accept"}
+                      </button>
+
+                      <button
+                        disabled={actionLoading}
+                        onClick={() => cancelOrder(selectedOrder._id)}
+                        className="w-full rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-100 disabled:opacity-50"
+                      >
+                        Cancel Order
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Accepted */}
+                  {selectedOrder.status === "accepted" && (
+                    <div className="space-y-3 rounded-xl border border-purple-100 bg-purple-50 p-3">
+                      <p className="text-sm font-bold text-purple-800">
                         Order Accepted
                       </p>
 
-                      <p className="mt-2 text-xs text-blue-700">
+                      <p className="text-xs text-purple-700">
+                        Estimated Preparation Time:{" "}
+                        {selectedOrder.estimatedPreparationTime
+                          ? `${selectedOrder.estimatedPreparationTime} minutes`
+                          : "Not set"}
+                      </p>
+
+                      <button
+                        disabled={actionLoading}
+                        onClick={() =>
+                          updateOrderStatus(selectedOrder._id, "preparing")
+                        }
+                        className="w-full rounded-lg bg-black px-3 py-2.5 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-50"
+                      >
+                        {actionLoading ? "Please wait..." : "Start Preparing"}
+                      </button>
+
+                      <button
+                        disabled={actionLoading}
+                        onClick={() => cancelOrder(selectedOrder._id)}
+                        className="w-full rounded-lg border border-red-200 bg-white px-3 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                      >
+                        Cancel Order
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Preparing */}
+                  {selectedOrder.status === "preparing" && (
+                    <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50 p-3">
+                      <p className="text-sm font-bold text-blue-800">
+                        Order is Being Prepared
+                      </p>
+
+                      <p className="text-xs text-blue-700">
                         Estimated Time:{" "}
-                        {selectedOrder.estimatedTime || "Not set"}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Rejected */}
-                  {selectedOrder.status === "Rejected" && (
-                    <div className="rounded-xl border border-red-100 bg-red-50 p-3">
-                      <p className="text-sm font-bold text-red-700">
-                        Order Rejected
+                        {selectedOrder.estimatedPreparationTime
+                          ? `${selectedOrder.estimatedPreparationTime} minutes`
+                          : "Not set"}
                       </p>
 
-                      <p className="mt-2 text-xs font-medium text-gray-500">
-                        Rejection Reason
-                      </p>
-
-                      <p className="mt-1 break-words text-sm text-gray-800">
-                        {selectedOrder.rejectionReason || "No reason provided."}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Ready */}
-                  {selectedOrder.status === "Ready" && (
-                    <div className="rounded-xl bg-green-50 p-3 text-sm font-semibold text-green-700">
-                      Order is ready for pickup.
+                      <button
+                        disabled={actionLoading}
+                        onClick={() =>
+                          updateOrderStatus(selectedOrder._id, "completed")
+                        }
+                        className="w-full rounded-lg bg-black px-3 py-2.5 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-50"
+                      >
+                        {actionLoading ? "Please wait..." : "Mark as Completed"}
+                      </button>
                     </div>
                   )}
 
                   {/* Completed */}
-                  {selectedOrder.status === "Completed" && (
-                    <div className="rounded-xl bg-gray-100 p-3 text-sm font-semibold text-gray-700">
+                  {selectedOrder.status === "completed" && (
+                    <div className="rounded-xl bg-green-50 p-3 text-sm font-semibold text-green-700">
                       Order completed successfully.
+                    </div>
+                  )}
+
+                  {/* Cancelled */}
+                  {selectedOrder.status === "cancelled" && (
+                    <div className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">
+                      This order has been cancelled.
                     </div>
                   )}
                 </div>

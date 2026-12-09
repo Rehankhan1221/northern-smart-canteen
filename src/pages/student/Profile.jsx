@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   UserRound,
@@ -18,31 +18,86 @@ import {
 import { motion } from "framer-motion";
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
+import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 
 function Profile() {
   const [isEditing, setIsEditing] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [saveMessage, setSaveMessage] = useState("");
+
   const navigate = useNavigate();
+  const { student, logout } = useAuth();
 
-  const [profile, setProfile] = useState(() => {
-    const savedProfile = localStorage.getItem("canteenStudentProfile");
-
-    return savedProfile
-      ? JSON.parse(savedProfile)
-      : {
-          fullName: "",
-          registrationNumber: "",
-          email: "",
-          contactNumber: "",
-          department: "Computer Science",
-          semester: "3rd Semester",
-        };
+  const getProfileData = (studentData = {}) => ({
+    fullName: studentData.fullName || "",
+    registrationNumber:
+      studentData.registration_no || studentData.registrationNumber || "",
+    email: studentData.email || "",
+    contactNumber: studentData.contactNumber || "",
+    department: studentData.department || "Computer Science",
+    semester: studentData.semester || "3rd Semester",
   });
-  const handleLogout = () => {
-    navigate("/");
-  };
+
+  const [profile, setProfile] = useState(() => getProfileData(student));
 
   const [formData, setFormData] = useState(profile);
 
+  // LOAD STUDENT PROFILE
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadProfile = async () => {
+      try {
+        setIsLoading(true);
+        setProfileError("");
+
+        const response = await api.get("/auth/student/me");
+
+        const studentData =
+          response.data.student ||
+          response.data.user ||
+          response.data.data?.student ||
+          response.data.data ||
+          response.data;
+
+        if (isMounted) {
+          const formattedProfile = getProfileData(studentData);
+          setProfile(formattedProfile);
+          setFormData(formattedProfile);
+        }
+      } catch (error) {
+        console.error("Profile loading error:", error);
+
+        if (isMounted) {
+          setProfileError(
+            error.response?.data?.message ||
+              "Unable to load your profile. Please try again.",
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    loadProfile();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // LOGOUT
+  const handleLogout = async () => {
+    await logout();
+    navigate("/");
+  };
+
+  // HANDLE INPUT CHANGES
   const handleChange = (e) => {
     setFormData({
       ...formData,
@@ -50,14 +105,44 @@ function Profile() {
     });
   };
 
-  const handleSave = (e) => {
+  // SAVE PROFILE
+  const handleSave = async (e) => {
     e.preventDefault();
 
-    setProfile(formData);
+    try {
+      setIsSaving(true);
+      setSaveMessage("");
+      setProfileError("");
 
-    localStorage.setItem("canteenStudentProfile", JSON.stringify(formData));
+      const response = await api.put("/student/profile", {
+        fullName: formData.fullName,
+        registration_no: formData.registrationNumber,
+        email: formData.email,
+        contactNumber: formData.contactNumber,
+      });
 
-    setIsEditing(false);
+      const updatedStudent = response.data.student;
+
+      const updatedProfile = getProfileData({
+        ...updatedStudent,
+        department: updatedStudent.department || profile.department,
+        semester: updatedStudent.semester || profile.semester,
+      });
+
+      setProfile(updatedProfile);
+      setFormData(updatedProfile);
+      setIsEditing(false);
+      setSaveMessage("Profile updated successfully.");
+    } catch (error) {
+      console.error("Profile update error:", error);
+
+      setProfileError(
+        error.response?.data?.message ||
+          "Unable to update your profile. Please try again.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const profileFields = [
@@ -114,6 +199,18 @@ function Profile() {
             </p>
           </div>
 
+          {profileError && (
+            <div className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+              {profileError}
+            </div>
+          )}
+
+          {saveMessage && (
+            <div className="mb-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+              {saveMessage}
+            </div>
+          )}
+
           {/* PROFILE HEADER */}
           <motion.section
             initial={{ opacity: 0, y: 15 }}
@@ -132,7 +229,9 @@ function Profile() {
 
                   <div className="pb-2">
                     <h2 className="text-xl font-extrabold text-black md:text-2xl">
-                      {profile.fullName || "Student Name"}
+                      {isLoading
+                        ? "Loading..."
+                        : profile.fullName || "Student Name"}
                     </h2>
 
                     <p className="mt-1 text-sm text-gray-500">
@@ -144,9 +243,12 @@ function Profile() {
                 <button
                   onClick={() => {
                     setFormData(profile);
+                    setProfileError("");
+                    setSaveMessage("");
                     setIsEditing(true);
                   }}
-                  className="flex items-center justify-center gap-2 rounded-full bg-black px-6 py-3 text-sm font-bold text-white transition hover:bg-gray-800"
+                  disabled={isLoading}
+                  className="flex items-center justify-center gap-2 rounded-full bg-black px-6 py-3 text-sm font-bold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Pencil size={16} />
                   Edit Profile
@@ -313,7 +415,7 @@ function Profile() {
                       <input
                         type={field.type}
                         name={field.name}
-                        value={formData[field.name]}
+                        value={formData[field.name] || ""}
                         onChange={handleChange}
                         required
                         placeholder={`Enter ${field.label.toLowerCase()}`}
@@ -326,17 +428,19 @@ function Profile() {
                     <button
                       type="button"
                       onClick={() => setIsEditing(false)}
-                      className="flex-1 rounded-full border border-gray-200 py-3 text-sm font-bold text-gray-700 transition hover:bg-gray-50"
+                      disabled={isSaving}
+                      className="flex-1 rounded-full border border-gray-200 py-3 text-sm font-bold text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
                     >
                       Cancel
                     </button>
 
                     <button
                       type="submit"
-                      className="flex flex-1 items-center justify-center gap-2 rounded-full bg-black py-3 text-sm font-bold text-white transition hover:bg-gray-800"
+                      disabled={isSaving}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-full bg-black py-3 text-sm font-bold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <Save size={17} />
-                      Save Changes
+                      {isSaving ? "Saving..." : "Save Changes"}
                     </button>
                   </div>
                 </form>
@@ -344,6 +448,7 @@ function Profile() {
             </div>
           )}
         </div>
+
         <div className="mt-10 border-t border-gray-200 pt-6">
           <button
             onClick={handleLogout}

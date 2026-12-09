@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { GraduationCap, Lock, UserRound } from "lucide-react";
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
-import { useNavigate } from "react-router-dom";
+import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 
 function Login() {
   const [formData, setFormData] = useState({
@@ -12,7 +13,10 @@ function Login() {
   });
 
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+
   const navigate = useNavigate();
+  const { login } = useAuth();
 
   const handleChange = (e) => {
     setFormData({
@@ -21,10 +25,45 @@ function Login() {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setMessage("");
+    setLoading(true);
 
-    navigate("/home");
+    try {
+      const response = await api.post("/auth/student/login", {
+        registration_no: formData.registrationNumber,
+        password: formData.password,
+      });
+
+      const data = response.data;
+
+      const token =
+        data.token ||
+        data.accessToken ||
+        data.data?.token ||
+        data.data?.accessToken;
+
+      if (!token) {
+        setMessage("Login response mein token nahi mila.");
+        return;
+      }
+
+      login(token, {
+        registration_no: formData.registrationNumber,
+      });
+
+      setMessage("Login successful!");
+      navigate("/home");
+    } catch (error) {
+      setMessage(
+        error.response?.data?.message ||
+          error.response?.data?.error ||
+          "Login failed. Please check your details or backend connection.",
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -102,9 +141,10 @@ function Login() {
 
             <button
               type="submit"
-              className="w-full rounded-full bg-black py-3.5 font-bold text-white transition hover:bg-gray-800"
+              disabled={loading}
+              className="w-full rounded-full bg-black py-3.5 font-bold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Login
+              {loading ? "Logging in..." : "Login"}
             </button>
           </form>
 

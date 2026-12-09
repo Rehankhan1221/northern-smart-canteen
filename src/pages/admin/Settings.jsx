@@ -8,23 +8,31 @@ import {
   LogOut,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import api from "../../services/api";
+
+const defaultSettings = {
+  name: "Admin",
+  email: "admin@northern.edu.pk",
+  canteenName: "Northern University Smart Canteen",
+  contact: "",
+  notifications: true,
+};
 
 function Settings() {
   const navigate = useNavigate();
   const [saved, setSaved] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   const [settings, setSettings] = useState(() => {
-    const storedSettings = localStorage.getItem("canteenAdminSettings");
-
-    return storedSettings
-      ? JSON.parse(storedSettings)
-      : {
-          name: "Admin",
-          email: "admin@northern.edu.pk",
-          canteenName: "Northern University Smart Canteen",
-          contact: "",
-          notifications: true,
-        };
+    try {
+      const storedSettings = localStorage.getItem("canteenAdminSettings");
+      return storedSettings
+        ? { ...defaultSettings, ...JSON.parse(storedSettings) }
+        : defaultSettings;
+    } catch {
+      return defaultSettings;
+    }
   });
 
   const handleChange = (e) => {
@@ -42,14 +50,29 @@ function Settings() {
     e.preventDefault();
 
     localStorage.setItem("canteenAdminSettings", JSON.stringify(settings));
-
     setSaved(true);
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("adminToken");
-    localStorage.removeItem("staffToken");
-    navigate("/", { replace: true });
+  // BACKEND LOGOUT
+  const handleLogout = async () => {
+    try {
+      setLoggingOut(true);
+      setLogoutError("");
+
+      await api.post("/auth/staff/logout", {}, { authRole: "staff" });
+    } catch (error) {
+      console.error("Logout API error:", error);
+      setLogoutError(
+        "Server logout could not be completed. Your local session will still be cleared.",
+      );
+    } finally {
+      localStorage.removeItem("staffToken");
+      localStorage.removeItem("staffUser");
+      localStorage.removeItem("adminToken");
+
+      navigate("/", { replace: true });
+      setLoggingOut(false);
+    }
   };
 
   return (
@@ -81,7 +104,6 @@ function Settings() {
 
                 <div>
                   <h3 className="font-bold text-gray-900">Admin Profile</h3>
-
                   <p className="text-xs text-gray-500 sm:text-sm">
                     Your account information
                   </p>
@@ -204,8 +226,8 @@ function Settings() {
                   <h3 className="font-bold text-gray-900">Security</h3>
 
                   <p className="mt-1 text-xs leading-5 text-gray-500 sm:text-sm">
-                    Account security will be connected with backend
-                    authentication.
+                    Your account uses backend authentication and token-based
+                    logout.
                   </p>
                 </div>
               </div>
@@ -240,12 +262,17 @@ function Settings() {
             <button
               type="button"
               onClick={handleLogout}
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 sm:w-auto"
+              disabled={loggingOut}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-60 sm:w-auto"
             >
               <LogOut size={18} />
-              Logout
+              {loggingOut ? "Logging out..." : "Logout"}
             </button>
           </section>
+
+          {logoutError && (
+            <p className="mt-3 text-sm text-red-600">{logoutError}</p>
+          )}
         </div>
       </div>
     </main>

@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { UserRound, Mail, Lock, Phone, GraduationCap } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { UserRound, Lock, Phone, GraduationCap } from "lucide-react";
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
+import api from "../../services/api";
 
 function Register() {
   const [formData, setFormData] = useState({
@@ -14,6 +15,8 @@ function Register() {
   });
 
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
 
   const handleChange = (e) => {
     setFormData({
@@ -22,17 +25,37 @@ function Register() {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setMessage("");
 
     if (formData.password !== formData.confirmPassword) {
       setMessage("Passwords do not match!");
       return;
     }
 
-    setMessage(
-      "Registration form is ready. Account creation will be connected with the backend.",
-    );
+    setLoading(true);
+
+    try {
+      await api.post("/auth/student/register", {
+        fullName: formData.fullName,
+        registration_no: formData.registrationNumber,
+        contactNumber: formData.contactNumber,
+        password: formData.password,
+      });
+
+      setMessage("Account created successfully!");
+
+      navigate("/login");
+    } catch (error) {
+      setMessage(
+        error.response?.data?.message ||
+          error.response?.data?.error ||
+          "Registration failed. Please try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -170,9 +193,10 @@ function Register() {
 
             <button
               type="submit"
-              className="w-full rounded-full bg-black py-3.5 font-bold text-white transition hover:bg-gray-800"
+              disabled={loading}
+              className="w-full rounded-full bg-black py-3.5 font-bold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Create Account
+              {loading ? "Creating Account..." : "Create Account"}
             </button>
           </form>
 

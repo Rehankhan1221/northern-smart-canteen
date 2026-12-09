@@ -1,46 +1,148 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
+
+import api from "../services/api";
+import { useAuth } from "./AuthContext";
 
 const CartContext = createContext();
 
 export function CartProvider({ children }) {
+  const { isAuthenticated } = useAuth();
+
   const [cartItems, setCartItems] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [cartError, setCartError] = useState("");
 
-  // Add product to cart
-  const addToCart = (product) => {
-    setCartItems((prevItems) => {
-      const existingItem = prevItems.find((item) => item.id === product.id);
+  // Convert backend cart into frontend format
+  const formatCartItems = (cart) => {
+    if (!cart || !Array.isArray(cart.items)) {
+      return [];
+    }
 
-      if (existingItem) {
-        return prevItems.map((item) =>
-          item.id === product.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item,
-        );
-      }
-
-      return [...prevItems, { ...product, quantity: 1 }];
-    });
+    return cart.items
+      .filter((item) => item.product)
+      .map((item) => ({
+        id: item.product._id,
+        name: item.product.name,
+        category: item.product.category,
+        price: item.product.price,
+        image: item.product.image,
+        available: item.product.status === "available",
+        quantity: item.quantity,
+      }));
   };
 
-  // Remove product from cart
-  const removeFromCart = (id) => {
-    setCartItems((prevItems) => prevItems.filter((item) => item.id !== id));
+  // Update frontend cart from backend response
+  const syncCart = (cart) => {
+    setCartItems(formatCartItems(cart));
   };
 
-  // Update product quantity
-  const updateQuantity = (id, newQuantity) => {
+  // 1. GET STUDENT CART
+  const fetchCart = async () => {
+    if (!localStorage.getItem("studentToken")) {
+      setCartItems([]);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setCartError("");
+
+      const response = await api.get("/cart");
+
+      syncCart(response.data.cart);
+    } catch (error) {
+      console.error("Fetch cart error:", error);
+
+      setCartError(
+        error.response?.data?.message || "Unable to load your cart.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Fetch cart after authentication
+  useEffect(() => {
+    if (isAuthenticated) {
+      fetchCart();
+    } else {
+      setCartItems([]);
+      setCartError("");
+    }
+  }, [isAuthenticated]);
+
+  // 2. ADD PRODUCT TO CART
+  const addToCart = async (product) => {
+    try {
+      setCartError("");
+
+      const response = await api.post("/cart/add", {
+        productId: product.id,
+        quantity: 1,
+      });
+
+      syncCart(response.data.cart);
+    } catch (error) {
+      console.error("Add to cart error:", error);
+
+      setCartError(
+        error.response?.data?.message || "Unable to add product to cart.",
+      );
+    }
+  };
+
+  // 3. REMOVE PRODUCT FROM CART
+  const removeFromCart = async (id) => {
+    try {
+      setCartError("");
+
+      const response = await api.delete(`/cart/remove/${id}`);
+
+      syncCart(response.data.cart);
+    } catch (error) {
+      console.error("Remove from cart error:", error);
+
+      setCartError(
+        error.response?.data?.message || "Unable to remove product.",
+      );
+    }
+  };
+
+  // 4. UPDATE PRODUCT QUANTITY
+  const updateQuantity = async (id, newQuantity) => {
     if (newQuantity < 1) return;
 
-    setCartItems((prevItems) =>
-      prevItems.map((item) =>
-        item.id === id ? { ...item, quantity: newQuantity } : item,
-      ),
-    );
+    try {
+      setCartError("");
+
+      const response = await api.patch("/cart/update", {
+        productId: id,
+        quantity: newQuantity,
+      });
+
+      syncCart(response.data.cart);
+    } catch (error) {
+      console.error("Update quantity error:", error);
+
+      setCartError(
+        error.response?.data?.message || "Unable to update quantity.",
+      );
+    }
   };
 
-  // Clear complete cart
-  const clearCart = () => {
-    setCartItems([]);
+  // 5. CLEAR COMPLETE CART
+  const clearCart = async () => {
+    try {
+      setCartError("");
+
+      const response = await api.delete("/cart/clear");
+
+      syncCart(response.data.cart);
+    } catch (error) {
+      console.error("Clear cart error:", error);
+
+      setCartError(error.response?.data?.message || "Unable to clear cart.");
+    }
   };
 
   // Total items count
@@ -65,6 +167,9 @@ export function CartProvider({ children }) {
         clearCart,
         totalItems,
         subtotal,
+        loading,
+        cartError,
+        fetchCart,
       }}
     >
       {children}

@@ -1,321 +1,93 @@
-import { useState } from "react";
-import { Search } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Search, Plus, Check } from "lucide-react";
 import SpecialOffers from "../../components/SpecialOffers";
-
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
 import { useCart } from "../../context/CartContext";
-import { Plus, Check } from "lucide-react";
-const products = [
-  // Burgers (5)
-  {
-    id: 1,
-    name: "Classic Chicken Burger",
-    category: "Burgers",
-    price: 350,
-    image: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=600",
-    available: true,
-  },
-  {
-    id: 2,
-    name: "Zinger Burger",
-    category: "Burgers",
-    price: 420,
-    image:
-      "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQiFHR4UojjUcoLdMq-9aw1GWFMGr6RM1_CUxeWcqYFOQ&s=10",
-    available: true,
-  },
-  {
-    id: 3,
-    name: "Cheese Burger",
-    category: "Burgers",
-    price: 450,
-    image: "https://images.unsplash.com/photo-1550547660-d9450f859349?w=600",
-    available: true,
-  },
-  {
-    id: 4,
-    name: "Beef Burger",
-    category: "Burgers",
-    price: 500,
-    image: "https://images.unsplash.com/photo-1561758033-d89a9ad46330?w=600",
-    available: true,
-  },
-  {
-    id: 5,
-    name: "Double Patty Burger",
-    category: "Burgers",
-    price: 550,
-    image: "https://images.unsplash.com/photo-1571091718767-18b5b1457add?w=600",
-    available: true,
-  },
+import api from "../../services/api";
 
-  // Pizza (4)
-  {
-    id: 6,
-    name: "Cheese Pizza",
-    category: "Pizza",
-    price: 650,
-    image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=600",
-    available: true,
-  },
-  {
-    id: 7,
-    name: "Pepperoni Pizza",
-    category: "Pizza",
-    price: 750,
-    image: "https://images.unsplash.com/photo-1628840042765-356cda07504e?w=600",
-    available: true,
-  },
-  {
-    id: 8,
-    name: "Chicken Tikka Pizza",
-    category: "Pizza",
-    price: 700,
-    image: "https://images.unsplash.com/photo-1571407970349-bc81e7e96d47?w=600",
-    available: true,
-  },
-  {
-    id: 9,
-    name: "Fajita Pizza",
-    category: "Pizza",
-    price: 750,
-    image: "https://images.unsplash.com/photo-1579751626657-72bc17010498?w=600",
-    available: true,
-  },
+// Backend category names and their display labels
+const categoryLabels = {
+  burger: "Burgers",
+  pizza: "Pizza",
+  snaks: "Snacks",
+  drinks: "Cold Drinks",
+  chips: "Chips",
+  biscuits: "Biscuits",
+  cholcolates: "Chocolates",
+  freshjuices: "Fresh Juices",
+};
 
-  // Chips (4)
-  {
-    id: 10,
-    name: "Lays Classic",
-    category: "Chips",
-    price: 100,
-    image: "https://images.unsplash.com/photo-1566478989037-eec170784d0b?w=600",
-    available: true,
-  },
-  {
-    id: 11,
-    name: "Lays Masala",
-    category: "Chips",
-    price: 100,
-    image: "https://images.unsplash.com/photo-1599490659213-e2b9527bd087?w=600",
-    available: true,
-  },
-  {
-    id: 12,
-    name: "Pringles",
-    category: "Chips",
-    price: 250,
-    image:
-      "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRstasTAI96628FhxNm1e72hApplcWHMuKNEyyEBo_fMEqTI68XeZRzKKEc&s=10",
-    available: true,
-  },
-  {
-    id: 13,
-    name: "Kurkure",
-    category: "Chips",
-    price: 80,
-    image: "https://images.unsplash.com/photo-1600952841320-db92ec4047ca?w=600",
-    available: true,
-  },
-
-  // Biscuits (4)
-  {
-    id: 14,
-    name: "Oreo Biscuits",
-    category: "Biscuits",
-    price: 100,
-    image: "https://images.unsplash.com/photo-1499636136210-6f4ee915583e?w=600",
-    available: true,
-  },
-  {
-    id: 15,
-    name: "Chocolate Cookies",
-    category: "Biscuits",
-    price: 120,
-    image: "https://images.unsplash.com/photo-1499636136210-6f4ee915583e?w=600",
-    available: true,
-  },
-  {
-    id: 16,
-    name: "Digestive Biscuits",
-    category: "Biscuits",
-    price: 90,
-    image: "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=600",
-    available: true,
-  },
-  {
-    id: 17,
-    name: "Butter Cookies",
-    category: "Biscuits",
-    price: 150,
-    image: "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=600",
-    available: true,
-  },
-
-  // Chocolates (4)
-  {
-    id: 18,
-    name: "Dairy Milk",
-    category: "Chocolates",
-    price: 150,
-    image: "https://images.unsplash.com/photo-1511381939415-e44015466834?w=600",
-    available: true,
-  },
-  {
-    id: 19,
-    name: "KitKat",
-    category: "Chocolates",
-    price: 120,
-    image:
-      "https://www.nestle-confectionery.co.uk/sites/default/files/2025-01/kitkat.jpg",
-    available: true,
-  },
-  {
-    id: 20,
-    name: "Snickers",
-    category: "Chocolates",
-    price: 180,
-    image: "https://images.unsplash.com/photo-1606313564200-e75d5e30476c?w=600",
-    available: true,
-  },
-  {
-    id: 21,
-    name: "Galaxy Chocolate",
-    category: "Chocolates",
-    price: 200,
-    image: "https://images.unsplash.com/photo-1511381939415-e44015466834?w=600",
-    available: true,
-  },
-
-  // Cold Drinks (4)
-  {
-    id: 22,
-    name: "Coca Cola",
-    category: "Cold Drinks",
-    price: 100,
-    image: "https://images.unsplash.com/photo-1554866585-cd94860890b7?w=600",
-    available: true,
-  },
-  {
-    id: 23,
-    name: "Pepsi",
-    category: "Cold Drinks",
-    price: 100,
-    image: "https://images.unsplash.com/photo-1629203851122-3726ecdf080e?w=600",
-    available: true,
-  },
-  {
-    id: 24,
-    name: "Sprite",
-    category: "Cold Drinks",
-    price: 100,
-    image:
-      "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSOE-mSAvT7TMzABXBdtJLQbKT1mJS2NrVf5l_mpd1e6Tba8CfdVZ_0GaRi&s=10",
-    available: true,
-  },
-  {
-    id: 25,
-    name: "Fanta",
-    category: "Cold Drinks",
-    price: 100,
-    image: "https://images.unsplash.com/photo-1624517452488-04869289c4ca?w=600",
-    available: true,
-  },
-
-  // Fresh Juices (4)
-  {
-    id: 26,
-    name: "Fresh Orange Juice",
-    category: "Fresh Juices",
-    price: 180,
-    image: "https://images.unsplash.com/photo-1613478223719-2ab802602423?w=600",
-    available: true,
-  },
-  {
-    id: 27,
-    name: "Mango Juice",
-    category: "Fresh Juices",
-    price: 200,
-    image: "https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=600",
-    available: true,
-  },
-  {
-    id: 28,
-    name: "Apple Juice",
-    category: "Fresh Juices",
-    price: 180,
-    image: "https://images.unsplash.com/photo-1576673442511-7e39b6545c87?w=600",
-    available: true,
-  },
-  {
-    id: 29,
-    name: "Watermelon Juice",
-    category: "Fresh Juices",
-    price: 170,
-    image: "https://images.unsplash.com/photo-1525385133512-2f3bdd039054?w=600",
-    available: true,
-  },
-
-  // Snacks (4)
-  {
-    id: 30,
-    name: "French Fries",
-    category: "Snacks",
-    price: 180,
-    image: "https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=600",
-    available: true,
-  },
-  {
-    id: 31,
-    name: "Chicken Samosa",
-    category: "Snacks",
-    price: 100,
-    image: "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600",
-    available: true,
-  },
-  {
-    id: 32,
-    name: "Chicken Nuggets",
-    category: "Snacks",
-    price: 250,
-    image: "https://images.unsplash.com/photo-1562967914-608f82629710?w=600",
-    available: true,
-  },
-  {
-    id: 33,
-    name: "Chicken Sandwich",
-    category: "Snacks",
-    price: 220,
-    image: "https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=600",
-    available: true,
-  },
+const categories = [
+  { value: "all", label: "All Items" },
+  { value: "burger", label: "Burgers" },
+  { value: "pizza", label: "Pizza" },
+  { value: "chips", label: "Chips" },
+  { value: "biscuits", label: "Biscuits" },
+  { value: "cholcolates", label: "Chocolates" },
+  { value: "drinks", label: "Cold Drinks" },
+  { value: "freshjuices", label: "Fresh Juices" },
+  { value: "snaks", label: "Snacks" },
 ];
 
 function Menu() {
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
   const [search, setSearch] = useState("");
-  const [activeCategory, setActiveCategory] = useState("All Items");
+  const [activeCategory, setActiveCategory] = useState("all");
   const [visibleCount, setVisibleCount] = useState(8);
   const [sortBy, setSortBy] = useState("Popular");
-  const { addToCart } = useCart();
   const [addedProductId, setAddedProductId] = useState(null);
 
-  const categories = [
-    "All Items",
-    "Burgers",
-    "Pizza",
-    "Chips",
-    "Biscuits",
-    "Chocolates",
-    "Cold Drinks",
-    "Fresh Juices",
-    "Snacks",
-  ];
+  const { addToCart } = useCart();
 
+  // Fetch products from backend
+  const fetchProducts = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const response = await api.get("/products");
+
+      const backendProducts = response.data.products;
+
+      if (!Array.isArray(backendProducts)) {
+        throw new Error("Invalid products response from server.");
+      }
+
+      // Convert backend product structure into frontend structure
+      const formattedProducts = backendProducts.map((product) => ({
+        ...product,
+        id: product._id,
+        category: categoryLabels[product.category] || product.category,
+        categoryValue: product.category,
+        available: product.status === "available",
+      }));
+
+      setProducts(formattedProducts);
+    } catch (err) {
+      console.error("Products API error:", err);
+
+      setError(
+        err.response?.data?.message ||
+          "Unable to load products. Please try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchProducts();
+  }, [fetchProducts]);
+
+  // Search and category filtering
   const filteredProducts = products
     .filter((product) => {
       const matchesCategory =
-        activeCategory === "All Items" || product.category === activeCategory;
+        activeCategory === "all" || product.categoryValue === activeCategory;
 
       const matchesSearch = product.name
         .toLowerCase()
@@ -324,12 +96,23 @@ function Menu() {
       return matchesCategory && matchesSearch;
     })
     .sort((a, b) => {
-      if (sortBy === "Price Low to High") return a.price - b.price;
-      if (sortBy === "Price High to Low") return b.price - a.price;
-      return a.id - b.id;
+      if (sortBy === "Price Low to High") {
+        return a.price - b.price;
+      }
+
+      if (sortBy === "Price High to Low") {
+        return b.price - a.price;
+      }
+
+      // Popular keeps the backend's default order
+      return 0;
     });
 
   const displayedProducts = filteredProducts.slice(0, visibleCount);
+
+  const activeCategoryLabel =
+    categories.find((category) => category.value === activeCategory)?.label ||
+    "All Items";
 
   return (
     <>
@@ -375,6 +158,7 @@ function Menu() {
               className="w-full bg-transparent text-sm text-black outline-none placeholder:text-gray-400"
             />
           </div>
+
           <SpecialOffers />
 
           {/* Categories */}
@@ -392,18 +176,18 @@ function Menu() {
             <div className="flex flex-wrap gap-3">
               {categories.map((category) => (
                 <button
-                  key={category}
+                  key={category.value}
                   onClick={() => {
-                    setActiveCategory(category);
+                    setActiveCategory(category.value);
                     setVisibleCount(8);
                   }}
                   className={`rounded-full border px-5 py-3 text-sm font-bold transition-all duration-300 ${
-                    activeCategory === category
+                    activeCategory === category.value
                       ? "border-black bg-black text-white"
                       : "border-gray-200 bg-white text-gray-600 hover:border-black hover:text-black"
                   }`}
                 >
-                  {category}
+                  {category.label}
                 </button>
               ))}
             </div>
@@ -416,9 +200,9 @@ function Menu() {
           >
             <div>
               <h2 className="text-2xl font-black text-black">
-                {activeCategory === "All Items"
+                {activeCategory === "all"
                   ? "Popular Items"
-                  : activeCategory}
+                  : activeCategoryLabel}
               </h2>
 
               <p className="mt-1 text-sm text-gray-500">
@@ -437,8 +221,32 @@ function Menu() {
             </select>
           </div>
 
-          {/* Product Grid */}
-          {displayedProducts.length > 0 ? (
+          {/* Loading State */}
+          {loading ? (
+            <div className="py-20 text-center">
+              <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-gray-200 border-t-black" />
+              <p className="text-sm font-medium text-gray-500">
+                Loading products...
+              </p>
+            </div>
+          ) : error ? (
+            /* API Error State */
+            <div className="rounded-2xl border border-red-200 bg-red-50 py-16 text-center">
+              <h3 className="font-bold text-red-700">
+                Unable to load products
+              </h3>
+
+              <p className="mt-2 text-sm text-red-500">{error}</p>
+
+              <button
+                onClick={fetchProducts}
+                className="mt-5 rounded-full bg-black px-7 py-3 text-sm font-bold text-white transition hover:bg-gray-800"
+              >
+                Try Again
+              </button>
+            </div>
+          ) : displayedProducts.length > 0 ? (
+            /* Product Grid */
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 lg:gap-6">
               {displayedProducts.map((product) => (
                 <div
@@ -462,9 +270,18 @@ function Menu() {
                   {/* Product Information */}
                   <div className="p-3 sm:p-4">
                     <div className="mb-2 flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full bg-green-500" />
-                      <span className="text-[10px] font-semibold text-green-600">
-                        Available
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          product.available ? "bg-green-500" : "bg-red-500"
+                        }`}
+                      />
+
+                      <span
+                        className={`text-[10px] font-semibold ${
+                          product.available ? "text-green-600" : "text-red-600"
+                        }`}
+                      >
+                        {product.available ? "Available" : "Out of Stock"}
                       </span>
                     </div>
 
@@ -478,6 +295,7 @@ function Menu() {
                       </span>
 
                       <button
+                        disabled={!product.available}
                         onClick={() => {
                           addToCart(product);
                           setAddedProductId(product.id);
@@ -489,10 +307,12 @@ function Menu() {
                           }, 2000);
                         }}
                         aria-label={`Add ${product.name} to cart`}
-                        className={`flex h-9 w-9 items-center justify-center rounded-full text-white transition-all duration-300 hover:scale-110 ${
-                          addedProductId === product.id
-                            ? "bg-green-600"
-                            : "bg-black hover:bg-gray-800"
+                        className={`flex h-9 w-9 items-center justify-center rounded-full text-white transition-all duration-300 ${
+                          !product.available
+                            ? "cursor-not-allowed bg-gray-300"
+                            : addedProductId === product.id
+                              ? "bg-green-600"
+                              : "bg-black hover:scale-110 hover:bg-gray-800"
                         }`}
                       >
                         {addedProductId === product.id ? (
@@ -507,9 +327,12 @@ function Menu() {
               ))}
             </div>
           ) : (
+            /* Empty State */
             <div className="rounded-2xl border border-dashed border-gray-300 py-20 text-center">
               <Search size={35} className="mx-auto mb-3 text-gray-300" />
+
               <h3 className="font-bold text-gray-700">No products found</h3>
+
               <p className="mt-2 text-sm text-gray-400">
                 Try another search or category.
               </p>
@@ -517,7 +340,7 @@ function Menu() {
           )}
 
           {/* Load More */}
-          {visibleCount < filteredProducts.length && (
+          {!loading && !error && visibleCount < filteredProducts.length && (
             <div className="mt-12 text-center">
               <p className="mb-4 text-xs text-gray-400">
                 Showing {displayedProducts.length} of {filteredProducts.length}{" "}

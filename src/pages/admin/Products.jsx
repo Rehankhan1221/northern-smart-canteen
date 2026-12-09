@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Search,
   Plus,
@@ -9,72 +9,90 @@ import {
   AlertCircle,
   X,
 } from "lucide-react";
+import api from "../../services/api";
 
-const initialProducts = [
-  {
-    id: 1,
-    name: "Classic Chicken Burger",
-    category: "Burgers",
-    price: 350,
-    stock: true,
-    image: "🍔",
-  },
-  {
-    id: 2,
-    name: "Zinger Burger",
-    category: "Burgers",
-    price: 450,
-    stock: true,
-    image: "🍔",
-  },
-  {
-    id: 3,
-    name: "Chicken Tikka Pizza",
-    category: "Pizza",
-    price: 850,
-    stock: true,
-    image: "🍕",
-  },
-  {
-    id: 4,
-    name: "French Fries",
-    category: "Snacks",
-    price: 180,
-    stock: false,
-    image: "🍟",
-  },
-  {
-    id: 5,
-    name: "Cold Coffee",
-    category: "Drinks",
-    price: 220,
-    stock: true,
-    image: "🥤",
-  },
-];
+const categoryLabels = {
+  burger: "Burgers",
+  pizza: "Pizza",
+  snaks: "Snacks",
+  drinks: "Drinks",
+  chips: "Chips",
+  biscuits: "Biscuits",
+  cholcolates: "Chocolates",
+  freshjuices: "Fresh Juices",
+};
+
+const categoryValues = {
+  Burgers: "burger",
+  Pizza: "pizza",
+  Snacks: "snaks",
+  Drinks: "drinks",
+  Chips: "chips",
+  Biscuits: "biscuits",
+  Chocolates: "cholcolates",
+  "Fresh Juices": "freshjuices",
+};
+
+const categoryOptions = Object.keys(categoryValues);
 
 function Products() {
-  const [products, setProducts] = useState(initialProducts);
+  const [products, setProducts] = useState([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
 
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
   const [formData, setFormData] = useState({
     name: "",
     category: "Burgers",
     price: "",
-    image: "🍔",
+    image: "",
   });
 
-  const categories = ["All", ...new Set(products.map((p) => p.category))];
+  const loadProducts = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const response = await api.get("/products");
+      setProducts(response.data.products || []);
+    } catch (err) {
+      console.error("Load products error:", err);
+      setError(
+        err.response?.data?.message ||
+          "Unable to load products. Please try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
+
+  const categories = [
+    "All",
+    ...new Set(
+      products.map(
+        (product) => categoryLabels[product.category] || product.category,
+      ),
+    ),
+  ];
 
   const filteredProducts = products.filter((product) => {
     const matchesSearch = product.name
       .toLowerCase()
       .includes(search.toLowerCase());
 
-    const matchesCategory = category === "All" || product.category === category;
+    const productCategory =
+      categoryLabels[product.category] || product.category;
+
+    const matchesCategory = category === "All" || productCategory === category;
 
     return matchesSearch && matchesCategory;
   });
@@ -85,71 +103,105 @@ function Products() {
       name: "",
       category: "Burgers",
       price: "",
-      image: "🍔",
+      image: "",
     });
+    setError("");
     setShowForm(true);
   };
 
   const openEditForm = (product) => {
-    setEditingId(product.id);
+    setEditingId(product._id);
 
     setFormData({
       name: product.name,
-      category: product.category,
+      category: categoryLabels[product.category] || "Burgers",
       price: product.price,
       image: product.image,
     });
 
+    setError("");
     setShowForm(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (
       !formData.name.trim() ||
       !formData.price ||
-      Number(formData.price) <= 0
+      Number(formData.price) <= 0 ||
+      !formData.image.trim()
     ) {
+      setError("Please fill in all fields correctly.");
       return;
     }
 
-    if (editingId) {
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.id === editingId
-            ? {
-                ...p,
-                ...formData,
-                price: Number(formData.price),
-              }
-            : p,
-        ),
+    const payload = {
+      name: formData.name.trim(),
+      category: categoryValues[formData.category],
+      price: Number(formData.price),
+      image: formData.image.trim(),
+    };
+
+    try {
+      setSaving(true);
+      setError("");
+
+      if (editingId) {
+        await api.patch(`/products/${editingId}`, payload);
+      } else {
+        await api.post("/products", payload);
+      }
+
+      setShowForm(false);
+      setEditingId(null);
+
+      await loadProducts();
+    } catch (err) {
+      console.error("Save product error:", err);
+      setError(
+        err.response?.data?.message ||
+          "Unable to save product. Please try again.",
       );
-    } else {
-      setProducts((prev) => [
-        ...prev,
-        {
-          ...formData,
-          id: Date.now(),
-          price: Number(formData.price),
-          stock: true,
-        },
-      ]);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleStock = async (product) => {
+    const newStatus =
+      product.status === "available" ? "out of stock" : "available";
+
+    try {
+      setError("");
+
+      await api.patch(`/products/${product._id}`, {
+        status: newStatus,
+      });
+
+      await loadProducts();
+    } catch (err) {
+      console.error("Update stock error:", err);
+      setError(
+        err.response?.data?.message || "Unable to update product availability.",
+      );
+    }
+  };
+
+  const deleteProduct = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this product?")) {
+      return;
     }
 
-    setShowForm(false);
-  };
+    try {
+      setError("");
 
-  const toggleStock = (id) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, stock: !p.stock } : p)),
-    );
-  };
+      await api.delete(`/products/${id}`);
 
-  const deleteProduct = (id) => {
-    if (window.confirm("Are you sure you want to delete this product?")) {
-      setProducts((prev) => prev.filter((p) => p.id !== id));
+      await loadProducts();
+    } catch (err) {
+      console.error("Delete product error:", err);
+      setError(err.response?.data?.message || "Unable to delete product.");
     }
   };
 
@@ -161,12 +213,12 @@ function Products() {
     },
     {
       label: "Available",
-      value: products.filter((p) => p.stock).length,
+      value: products.filter((p) => p.status === "available").length,
       icon: CheckCircle,
     },
     {
       label: "Out of Stock",
-      value: products.filter((p) => !p.stock).length,
+      value: products.filter((p) => p.status === "out of stock").length,
       icon: AlertCircle,
     },
   ];
@@ -234,7 +286,6 @@ function Products() {
               </p>
             </div>
 
-            {/* Search */}
             <div className="relative w-full max-w-md">
               <Search
                 size={18}
@@ -249,7 +300,6 @@ function Products() {
               />
             </div>
 
-            {/* Category Filters */}
             <div className="flex gap-2 overflow-x-auto pb-2">
               {categories.map((item) => (
                 <button
@@ -267,6 +317,16 @@ function Products() {
             </div>
           </div>
 
+          {/* Error Message */}
+          {error && !showForm && (
+            <div className="m-4 flex items-center justify-between gap-3 rounded-xl bg-red-50 p-3 text-sm text-red-600">
+              <span>{error}</span>
+              <button onClick={loadProducts} className="font-bold underline">
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* Responsive Table */}
           <div className="w-full max-w-full overflow-x-auto">
             <table className="w-full min-w-[700px] text-left">
@@ -281,75 +341,94 @@ function Products() {
               </thead>
 
               <tbody className="divide-y divide-gray-100">
-                {filteredProducts.map((product) => (
-                  <tr
-                    key={product.id}
-                    className="text-sm transition hover:bg-gray-50"
-                  >
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-2xl">
-                          {product.image}
-                        </div>
-
-                        <span className="font-bold text-black">
-                          {product.name}
-                        </span>
-                      </div>
-                    </td>
-
-                    <td className="px-5 py-4 text-sm text-gray-600">
-                      {product.category}
-                    </td>
-
-                    <td className="px-5 py-4 font-bold text-black">
-                      Rs. {product.price}
-                    </td>
-
-                    <td className="px-5 py-4">
-                      <button
-                        onClick={() => toggleStock(product.id)}
-                        className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${
-                          product.stock
-                            ? "bg-green-50 text-green-700"
-                            : "bg-red-50 text-red-600"
-                        }`}
-                      >
-                        {product.stock ? "Available" : "Out of Stock"}
-                      </button>
-                    </td>
-
-                    <td className="px-5 py-4">
-                      <div className="flex justify-end gap-2">
-                        <button
-                          onClick={() => openEditForm(product)}
-                          aria-label="Edit product"
-                          className="rounded-lg border border-gray-200 p-2 text-gray-600 transition hover:bg-gray-100"
-                        >
-                          <Pencil size={16} />
-                        </button>
-
-                        <button
-                          onClick={() => deleteProduct(product.id)}
-                          aria-label="Delete product"
-                          className="rounded-lg border border-gray-200 p-2 text-red-500 transition hover:bg-red-50"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-
-                {filteredProducts.length === 0 && (
+                {loading ? (
                   <tr>
                     <td
                       colSpan="5"
                       className="px-5 py-12 text-center text-sm text-gray-500"
                     >
-                      No products found.
+                      Loading products...
                     </td>
                   </tr>
+                ) : (
+                  <>
+                    {filteredProducts.map((product) => (
+                      <tr
+                        key={product._id}
+                        className="text-sm transition hover:bg-gray-50"
+                      >
+                        <td className="px-5 py-4">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gray-100">
+                              <img
+                                src={product.image}
+                                alt={product.name}
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+
+                            <span className="font-bold text-black">
+                              {product.name}
+                            </span>
+                          </div>
+                        </td>
+
+                        <td className="px-5 py-4 text-sm text-gray-600">
+                          {categoryLabels[product.category] || product.category}
+                        </td>
+
+                        <td className="px-5 py-4 font-bold text-black">
+                          Rs. {product.price}
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <button
+                            onClick={() => toggleStock(product)}
+                            className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${
+                              product.status === "available"
+                                ? "bg-green-50 text-green-700"
+                                : "bg-red-50 text-red-600"
+                            }`}
+                          >
+                            {product.status === "available"
+                              ? "Available"
+                              : "Out of Stock"}
+                          </button>
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <div className="flex justify-end gap-2">
+                            <button
+                              onClick={() => openEditForm(product)}
+                              aria-label="Edit product"
+                              className="rounded-lg border border-gray-200 p-2 text-gray-600 transition hover:bg-gray-100"
+                            >
+                              <Pencil size={16} />
+                            </button>
+
+                            <button
+                              onClick={() => deleteProduct(product._id)}
+                              aria-label="Delete product"
+                              className="rounded-lg border border-gray-200 p-2 text-red-500 transition hover:bg-red-50"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+
+                    {filteredProducts.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan="5"
+                          className="px-5 py-12 text-center text-sm text-gray-500"
+                        >
+                          No products found.
+                        </td>
+                      </tr>
+                    )}
+                  </>
                 )}
               </tbody>
             </table>
@@ -392,6 +471,12 @@ function Products() {
 
             {/* Form Content */}
             <div className="min-h-0 space-y-4 overflow-y-auto p-5 sm:p-6">
+              {error && (
+                <p className="rounded-xl bg-red-50 p-3 text-sm text-red-600">
+                  {error}
+                </p>
+              )}
+
               <div>
                 <label className="mb-2 block text-sm font-semibold text-gray-700">
                   Product Name
@@ -401,10 +486,7 @@ function Products() {
                   required
                   value={formData.name}
                   onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      name: e.target.value,
-                    })
+                    setFormData({ ...formData, name: e.target.value })
                   }
                   placeholder="e.g. Chicken Burger"
                   className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-black"
@@ -419,23 +501,11 @@ function Products() {
                 <select
                   value={formData.category}
                   onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      category: e.target.value,
-                    })
+                    setFormData({ ...formData, category: e.target.value })
                   }
                   className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-black"
                 >
-                  {[
-                    "Burgers",
-                    "Pizza",
-                    "Snacks",
-                    "Drinks",
-                    "Chips",
-                    "Biscuits",
-                    "Chocolates",
-                    "Fresh Juices",
-                  ].map((item) => (
+                  {categoryOptions.map((item) => (
                     <option key={item} value={item}>
                       {item}
                     </option>
@@ -454,10 +524,7 @@ function Products() {
                   min="1"
                   value={formData.price}
                   onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      price: e.target.value,
-                    })
+                    setFormData({ ...formData, price: e.target.value })
                   }
                   placeholder="Enter price"
                   className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-black"
@@ -466,19 +533,33 @@ function Products() {
 
               <div>
                 <label className="mb-2 block text-sm font-semibold text-gray-700">
-                  Product Emoji
+                  Food Image URL
                 </label>
 
                 <input
+                  required
+                  type="url"
                   value={formData.image}
                   onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      image: e.target.value,
-                    })
+                    setFormData({ ...formData, image: e.target.value })
                   }
+                  placeholder="https://example.com/burger.jpg"
                   className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-black"
                 />
+
+                <p className="mt-2 text-xs text-gray-500">
+                  Paste a direct URL of the food image.
+                </p>
+
+                {formData.image && (
+                  <div className="mt-3 h-28 w-28 overflow-hidden rounded-xl border border-gray-200 bg-gray-50">
+                    <img
+                      src={formData.image}
+                      alt="Food preview"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -487,16 +568,22 @@ function Products() {
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
-                className="flex-1 rounded-full border border-gray-200 py-3 text-sm font-bold text-gray-700 transition hover:bg-gray-50"
+                disabled={saving}
+                className="flex-1 rounded-full border border-gray-200 py-3 text-sm font-bold text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
               >
                 Cancel
               </button>
 
               <button
                 type="submit"
-                className="flex-1 rounded-full bg-black py-3 text-sm font-bold text-white transition hover:bg-gray-800"
+                disabled={saving}
+                className="flex-1 rounded-full bg-black py-3 text-sm font-bold text-white transition hover:bg-gray-800 disabled:opacity-50"
               >
-                {editingId ? "Save Changes" : "Add Product"}
+                {saving
+                  ? "Saving..."
+                  : editingId
+                    ? "Save Changes"
+                    : "Add Product"}
               </button>
             </div>
           </form>

@@ -1,16 +1,18 @@
-import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
-import { ArrowLeft, ShoppingBag, CreditCard, Wallet } from "lucide-react";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowLeft, ShoppingBag, Wallet } from "lucide-react";
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
 import { useCart } from "../../context/CartContext";
-import { useNavigate } from "react-router-dom";
+import api from "../../services/api";
 
 function Checkout() {
   const { cartItems, subtotal, clearCart } = useCart();
   const navigate = useNavigate();
 
+  const [submitting, setSubmitting] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("cash");
+
   const [formData, setFormData] = useState({
     fullName: "",
     registrationNumber: "",
@@ -26,25 +28,40 @@ function Checkout() {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    const newOrder = {
-      id: `NUC-${Date.now()}`,
-      date: new Date().toLocaleString(),
-      status: "Pending",
-      estimatedTime: "Waiting for canteen confirmation",
-      customer: formData,
-      paymentMethod,
-      pickupLocation: "Main University Canteen",
-      items: cartItems.map((item) => ({ ...item })),
-      total: subtotal,
-    };
+    if (cartItems.length === 0) {
+      setMessage("Your cart is empty.");
+      return;
+    }
 
-    localStorage.setItem("canteenOrder", JSON.stringify(newOrder));
+    try {
+      setSubmitting(true);
+      setMessage("");
 
-    clearCart();
-    navigate("/orders");
+      const orderData = {
+        items: cartItems.map((item) => ({
+          productId: item.id,
+          quantity: item.quantity,
+        })),
+        paymentMethod,
+      };
+
+      const response = await api.post("/orders", orderData);
+
+      if (response.data.success) {
+        await clearCart();
+        navigate("/orders");
+      }
+    } catch (error) {
+      setMessage(
+        error.response?.data?.message ||
+          "Unable to place your order. Please try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -158,7 +175,6 @@ function Checkout() {
                 </section>
 
                 {/* PAYMENT METHOD */}
-
                 <section className="rounded-2xl border border-gray-200 bg-white p-4 md:p-7">
                   <h2 className="text-lg font-extrabold text-black">
                     Payment Method
@@ -235,27 +251,6 @@ function Checkout() {
                         </p>
                       </div>
                     </button>
-
-                    {/* CARD */}
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod("card")}
-                      className={`flex min-w-0 items-center gap-2 rounded-xl border p-2.5 text-left transition sm:gap-3 sm:p-4 ${
-                        paymentMethod === "card"
-                          ? "border-black bg-gray-50"
-                          : "border-gray-200 hover:border-gray-400"
-                      }`}
-                    >
-                      <CreditCard size={19} className="shrink-0 sm:size-6" />
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-black sm:text-sm">
-                          Credit / Debit Card
-                        </p>
-                        <p className="mt-1 text-[10px] text-gray-500 sm:text-xs">
-                          Card payment
-                        </p>
-                      </div>
-                    </button>
                   </div>
 
                   <p className="mt-3 text-[10px] leading-4 text-gray-400 sm:text-xs">
@@ -325,9 +320,10 @@ function Checkout() {
 
                 <button
                   type="submit"
-                  className="mt-6 w-full rounded-full bg-black px-5 py-3.5 text-sm font-bold text-white transition hover:bg-gray-800"
+                  disabled={submitting}
+                  className="mt-6 w-full rounded-full bg-black px-5 py-3.5 text-sm font-bold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Place Order
+                  {submitting ? "Placing Order..." : "Place Order"}
                 </button>
 
                 {message && (

@@ -2,16 +2,19 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChefHat, Lock, UserRound, ArrowLeft, ShieldCheck } from "lucide-react";
 import { motion } from "framer-motion";
+import api from "../../services/api";
 
 function StaffLogin() {
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
-    username: "",
+    contactNumber: "",
     password: "",
   });
 
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const handleChange = (e) => {
     setFormData({
@@ -20,15 +23,44 @@ function StaffLogin() {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setMessage(
-      "Demo login successful. Backend authentication will be connected later.",
-    );
 
-    setTimeout(() => {
-      navigate("/admin");
-    }, 1000);
+    setLoading(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await api.post("/auth/staff/login", {
+        contactNumber: formData.contactNumber,
+        password: formData.password,
+      });
+
+      const { token, staff } = response.data;
+
+      if (!token || !staff) {
+        throw new Error("Invalid login response from server.");
+      }
+
+      if (staff.role !== "admin" && staff.role !== "staff") {
+        throw new Error("You are not authorized to access this dashboard.");
+      }
+
+      localStorage.setItem("staffToken", token);
+      localStorage.setItem("staffUser", JSON.stringify(staff));
+
+      setMessage("Login successful! Redirecting...");
+
+      navigate("/admin", { replace: true });
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Login failed. Please try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -78,16 +110,16 @@ function StaffLogin() {
           <form onSubmit={handleSubmit} className="mt-8 space-y-5">
             <div>
               <label className="mb-2 block text-sm font-bold text-gray-700">
-                Username
+                Contact Number
               </label>
               <div className="flex items-center gap-3 rounded-xl border border-gray-200 px-4 py-3 focus-within:border-black">
                 <UserRound size={19} className="text-gray-400" />
                 <input
-                  type="text"
-                  name="username"
-                  value={formData.username}
+                  type="tel"
+                  name="contactNumber"
+                  value={formData.contactNumber}
                   onChange={handleChange}
-                  placeholder="Enter staff username"
+                  placeholder="Enter contact number"
                   required
                   className="w-full bg-transparent text-sm outline-none"
                 />
@@ -114,14 +146,21 @@ function StaffLogin() {
 
             <button
               type="submit"
-              className="flex w-full items-center justify-center rounded-full bg-black py-4 text-sm font-bold text-white transition hover:bg-gray-800"
+              disabled={loading}
+              className="flex w-full items-center justify-center rounded-full bg-black py-4 text-sm font-bold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Login to Dashboard
+              {loading ? "Logging in..." : "Login to Dashboard"}
             </button>
 
             {message && (
               <p className="text-center text-xs font-medium text-green-600">
                 {message}
+              </p>
+            )}
+
+            {error && (
+              <p className="text-center text-xs font-medium text-red-600">
+                {error}
               </p>
             )}
           </form>

@@ -1,3 +1,4 @@
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import {
   Clock,
@@ -10,7 +11,7 @@ import {
 } from "lucide-react";
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
-import { useState, useEffect } from "react";
+import api from "../../services/api";
 
 const steps = [
   {
@@ -19,57 +20,136 @@ const steps = [
     icon: Clock,
   },
   {
+    title: "Accepted",
+    description: "Your order has been accepted",
+    icon: CheckCircle2,
+  },
+  {
     title: "Preparing",
     description: "Your food is being prepared",
     icon: ChefHat,
   },
   {
-    title: "Ready",
-    description: "Your order is ready for pickup",
-    icon: PackageCheck,
-  },
-  {
     title: "Completed",
     description: "Order successfully collected",
-    icon: CheckCircle2,
+    icon: PackageCheck,
   },
 ];
 
 function Orders() {
   const [order, setOrder] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    const loadOrder = () => {
-      const savedOrder = localStorage.getItem("canteenOrder");
+  const loadOrders = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
 
-      if (savedOrder) {
-        setOrder(JSON.parse(savedOrder));
+      const response = await api.get("/orders/my-orders");
+
+      const orders = response.data.orders || [];
+
+      if (orders.length > 0) {
+        const latestOrder = [...orders].sort(
+          (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
+        )[0];
+
+        setOrder(latestOrder);
       } else {
         setOrder(null);
       }
-    };
-
-    loadOrder();
-
-    // Update when Admin changes the order in another tab
-    window.addEventListener("storage", loadOrder);
-
-    // Refresh order when student returns to this page
-    window.addEventListener("focus", loadOrder);
-
-    return () => {
-      window.removeEventListener("storage", loadOrder);
-      window.removeEventListener("focus", loadOrder);
-    };
+    } catch (error) {
+      console.error("Fetch orders error:", error);
+      setError(error.response?.data?.message || "Unable to load your orders.");
+      setOrder(null);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const currentStep = order
-    ? steps.findIndex((step) => step.title === order.status)
-    : -1;
+  useEffect(() => {
+    loadOrders();
 
-  const total = order
-    ? order.items.reduce((sum, item) => sum + item.price * item.quantity, 0)
-    : 0;
+    window.addEventListener("focus", loadOrders);
+
+    return () => {
+      window.removeEventListener("focus", loadOrders);
+    };
+  }, [loadOrders]);
+
+  const status = order?.status?.toLowerCase();
+
+  const isCancelled = status === "cancelled";
+
+  const statusLabels = {
+    pending: "Pending",
+    accepted: "Accepted",
+    preparing: "Preparing",
+    completed: "Completed",
+    cancelled: "Cancelled",
+  };
+
+  const displayStatus = statusLabels[status] || order?.status;
+
+  const currentStep =
+    {
+      pending: 0,
+      accepted: 1,
+      preparing: 2,
+      completed: 3,
+    }[status] ?? -1;
+
+  const total = order?.totalAmount || 0;
+
+  const orderDate = order?.createdAt
+    ? new Date(order.createdAt).toLocaleString()
+    : "Date unavailable";
+
+  if (loading) {
+    return (
+      <>
+        <Navbar />
+
+        <main className="flex min-h-[70vh] items-center justify-center bg-gray-50 px-4">
+          <p className="text-sm font-semibold text-gray-500">
+            Loading your orders...
+          </p>
+        </main>
+
+        <Footer />
+      </>
+    );
+  }
+
+  if (error) {
+    return (
+      <>
+        <Navbar />
+
+        <main className="flex min-h-[70vh] items-center justify-center bg-gray-50 px-4">
+          <div className="text-center">
+            <ShoppingBag size={55} className="mx-auto text-gray-400" />
+
+            <h2 className="mt-5 text-2xl font-black text-black">
+              Unable to Load Orders
+            </h2>
+
+            <p className="mt-2 text-sm text-gray-500">{error}</p>
+
+            <button
+              onClick={loadOrders}
+              className="mt-6 rounded-full bg-black px-7 py-3 font-semibold text-white"
+            >
+              Try Again
+            </button>
+          </div>
+        </main>
+
+        <Footer />
+      </>
+    );
+  }
 
   if (!order) {
     return (
@@ -102,8 +182,6 @@ function Orders() {
     );
   }
 
-  const isRejected = order.status === "Rejected";
-
   return (
     <>
       <Navbar />
@@ -133,55 +211,45 @@ function Orders() {
                 </p>
 
                 <h2 className="mt-1 text-xl font-black text-black">
-                  {order.id}
+                  {order._id}
                 </h2>
 
-                <p className="mt-1 text-xs text-gray-400">{order.date}</p>
+                <p className="mt-1 text-xs text-gray-400">{orderDate}</p>
               </div>
 
               <span
                 className={`w-fit rounded-full px-4 py-2 text-xs font-bold ${
-                  isRejected
+                  isCancelled
                     ? "bg-red-50 text-red-600"
-                    : order.status === "Preparing"
+                    : status === "preparing"
                       ? "bg-blue-50 text-blue-700"
-                      : order.status === "Ready"
-                        ? "bg-green-50 text-green-700"
-                        : order.status === "Completed"
-                          ? "bg-gray-100 text-gray-700"
+                      : status === "completed"
+                        ? "bg-gray-100 text-gray-700"
+                        : status === "accepted"
+                          ? "bg-green-50 text-green-700"
                           : "bg-yellow-50 text-yellow-700"
                 }`}
               >
-                {order.status}
+                {displayStatus}
               </span>
             </div>
 
             <div className="my-7 border-t border-gray-100" />
 
-            {/* REJECTED NOTIFICATION */}
-            {isRejected ? (
+            {/* CANCELLED NOTIFICATION */}
+            {isCancelled ? (
               <div className="rounded-xl border border-red-100 bg-red-50 p-5">
                 <div className="flex items-center gap-3">
                   <XCircle size={25} className="text-red-600" />
 
                   <h3 className="text-lg font-extrabold text-red-700">
-                    Order Rejected
+                    Order Cancelled
                   </h3>
                 </div>
 
                 <p className="mt-3 text-sm leading-6 text-red-700">
-                  Unfortunately, the canteen could not accept your order.
+                  Unfortunately, this order has been cancelled.
                 </p>
-
-                <div className="mt-4 rounded-lg bg-white p-3">
-                  <p className="text-xs font-bold text-gray-500">
-                    REJECTION REASON
-                  </p>
-
-                  <p className="mt-2 text-sm font-semibold text-gray-800">
-                    {order.rejectionReason || "No reason provided."}
-                  </p>
-                </div>
               </div>
             ) : (
               <>
@@ -192,22 +260,26 @@ function Orders() {
 
                     <div>
                       <p className="text-sm font-bold text-black">
-                        {order.status === "Pending"
+                        {status === "pending"
                           ? "Waiting for Approval"
-                          : order.status === "Preparing"
-                            ? "Estimated Preparation Time"
-                            : order.status === "Ready"
-                              ? "Your Order is Ready!"
+                          : status === "accepted"
+                            ? "Order Accepted"
+                            : status === "preparing"
+                              ? "Estimated Preparation Time"
                               : "Order Completed"}
                       </p>
 
                       <p className="mt-1 text-xs text-gray-500">
-                        {order.status === "Pending"
+                        {status === "pending"
                           ? "Your order has been placed. Please wait for canteen confirmation."
-                          : order.status === "Preparing"
-                            ? `Estimated time: ${order.estimatedTime || "Being prepared"}`
-                            : order.status === "Ready"
-                              ? "Please collect your order from the canteen counter."
+                          : status === "accepted"
+                            ? order.estimatedPreparationTime
+                              ? `Estimated time: ${order.estimatedPreparationTime} minutes`
+                              : "The canteen has accepted your order."
+                            : status === "preparing"
+                              ? order.estimatedPreparationTime
+                                ? `Estimated time: ${order.estimatedPreparationTime} minutes`
+                                : "Your food is being prepared."
                               : "Thank you for ordering from Smart Canteen!"}
                       </p>
                     </div>
@@ -283,13 +355,15 @@ function Orders() {
             <h2 className="text-lg font-extrabold text-black">Order Items</h2>
 
             <div className="mt-5 space-y-4">
-              {order.items.map((item) => (
+              {order.items.map((item, index) => (
                 <div
-                  key={item.id}
+                  key={item._id || item.product || index}
                   className="flex items-center justify-between gap-4"
                 >
                   <div>
-                    <p className="text-sm font-bold text-black">{item.name}</p>
+                    <p className="text-sm font-bold text-black">
+                      {item.productName}
+                    </p>
 
                     <p className="mt-1 text-xs text-gray-500">
                       Quantity: {item.quantity}
@@ -312,7 +386,7 @@ function Orders() {
           </section>
 
           {/* PICKUP INFORMATION */}
-          {!isRejected && (
+          {!isCancelled && (
             <section className="mt-6 rounded-2xl bg-black p-5 text-white md:p-7">
               <div className="flex items-center gap-3">
                 <ShoppingBag size={24} />
@@ -325,8 +399,8 @@ function Orders() {
               </p>
 
               <p className="mt-2 text-xs leading-5 text-gray-400">
-                When your order is marked Ready, your unique pickup receipt will
-                become available. Show it at the counter to collect your food.
+                Please collect your order from the canteen counter when it is
+                ready.
               </p>
             </section>
           )}
